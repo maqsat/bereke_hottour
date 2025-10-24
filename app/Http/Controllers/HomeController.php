@@ -62,16 +62,59 @@ class HomeController extends Controller
     {
 
         /**
-         * status = 3 нужно проверить оплату через крон
-         * status = 2 пользователю проходить 3D security
-         * status = 1 успечная оплата
+         * 0 - заказ зарегистрирован, но не оплачен;
+         * 1 - заказ только авторизован и еще не завершен (для двухстадийных платежей);
+         * 2 - заказ авторизован и завершен;
+         * 3 - авторизация отменена;
+         * 4 - по транзакции была проведена операция возврата;
+         * 5 - инициирована авторизация через ACS банка-эмитента;
+         * 6 - авторизация отклонена;
+         * 7 - ожидание оплаты заказы;
+         * 8 - промежуточное завершение для многократного частичного завершения.
          */
 
-        Order::where('bank_order_id',$request->orderId)->update([
-            'status' => 3
+
+        /**
+         * Получение статуса платежа
+         */
+        $url = 'https://3dsec.berekebank.kz/payment/rest/getOrderStatusExtended.do';
+
+        $data = [
+            'userName' => 'director-test1-api',
+            'password' => 'qgzpa-G7',
+            'orderId' => $request->orderId,
+            'language' => 'ru'
+        ];
+
+        $ch = curl_init($url);
+
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: application/x-www-form-urlencoded'
         ]);
 
-        echo "Оплата прошла успешно";
+        $response = curl_exec($ch);
+
+        if (curl_errno($ch)) {
+            echo 'Ошибка: ' . curl_error($ch);
+        } else {
+            $decode_response = json_decode($response);
+
+            //если нужна проверка суммы и валюты
+            //if($decode_response->amount == 2000 && $decode_response->currency == 398)
+
+            Order::where('bank_order_id',$request->orderId)->update([
+                'status' => $decode_response->orderStatus
+            ]);
+
+            echo 'Ответ сервера: ' . $decode_response->errorMessage;
+        }
+
+        curl_close($ch);
+
+
 
 
     }
